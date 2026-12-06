@@ -4,6 +4,7 @@ const cors = require('cors');
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
+const path = require('path');
 const helmet = require('helmet');
 const hpp = require('hpp');
 const { apiLimiter } = require('./middleware/rateLimiter');
@@ -32,7 +33,7 @@ app.use('/api/', apiLimiter);
 
 app.use(
     '/uploads',
-    express.static('uploads', { maxAge: '1d' })
+    express.static(path.join(__dirname, 'uploads'), { maxAge: '1d' })
 );
 
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -132,7 +133,6 @@ mongoose.connect(process.env.MONGO_URI)
     .catch((err) => logger.error('MongoDB connection error:', err));
 
 // Serve frontend static files in production
-const path = require('path');
 if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.join(__dirname, '../client/dist')));
 
