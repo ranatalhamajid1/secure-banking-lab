@@ -6,7 +6,7 @@
 |------------|-------------------|---------------|---------------------|-------------------|
 | Development| Docker (local)    | Vite dev      | Nodemon             | Local development |
 | Staging    | MongoDB Atlas     | Vercel Preview| Railway/Render      | Pre-release QA    |
-| Production | MongoDB Atlas     | Vercel        | Railway/Render/AWS  | Live users        |
+| Production | MongoDB Atlas     | Render        | Render              | Live users        |
 
 ## Local Development (Docker)
 
@@ -37,17 +37,24 @@ npm run dev
 
 ## Production Deployment
 
+### Render Blueprint
+
+The root `render.yaml` configures one Node web service that builds the Vite client and serves it from Express, so the UI and `/api` share the same origin. To deploy:
+
+1. Push this repository to GitHub and open **New + → Blueprint** in Render; select the repository and apply `render.yaml`.
+2. Provide `MONGO_URI` when prompted. Use a MongoDB Atlas connection string and allow Render's outbound IPs (or configure Atlas network access appropriately).
+3. Keep the generated `JWT_SECRET` and `ENCRYPTION_KEY` values private and stable. Changing `ENCRYPTION_KEY` makes previously encrypted card data unreadable.
+4. Wait for the `/health` check to pass, then open the service's `onrender.com` URL.
+
+The free web service uses ephemeral storage and may spin down while idle. Profile uploads can be lost when the service restarts or redeploys; use durable object storage or a paid Render disk before relying on uploads. This demo is not a certified banking service; do not use real customer or financial data.
+
 ### Infrastructure Architecture
 
 ```mermaid
 graph LR
-    U[Users] -->|HTTPS| CF[Cloudflare CDN]
-    CF -->|Proxy| V[Vercel - Frontend]
-    CF -->|API| R[Railway - Backend]
+    U[Users] -->|HTTPS| R[Render - Frontend and API]
     R -->|TLS| MA[MongoDB Atlas]
-    
-    GA[GitHub Actions] -->|Deploy| V
-    GA -->|Deploy| R
+    GH[GitHub] -->|Auto deploy from main| R
 ```
 
 ### Environment Variables
