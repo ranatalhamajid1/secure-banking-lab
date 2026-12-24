@@ -140,7 +140,7 @@ exports.verify2FA = async (req, res, next) => {
     try {
         const { tempToken, code } = req.body;
         
-        if (!tempToken || !code) {
+        if (!tempToken || !code || typeof tempToken !== 'string' || typeof code !== 'string') {
             const error = new Error('Session and verification code required');
             error.statusCode = 400;
             throw error;
