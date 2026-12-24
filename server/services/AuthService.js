@@ -13,13 +13,13 @@ class AuthService {
      */
     static async generateAndSetTokens(user, res) {
         const accessToken = jwt.sign(
-            { id: user._id, role: user.role },
+            { id: user._id, role: user.role, type: 'access' },
             process.env.JWT_SECRET,
             { expiresIn: '15m' }
         );
 
         const refreshToken = jwt.sign(
-            { id: user._id },
+            { id: user._id, type: 'refresh' },
             process.env.JWT_SECRET,
             { expiresIn: '7d' }
         );

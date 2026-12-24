@@ -9,6 +9,7 @@
 | Performance     | Lighthouse CI   | Core Web Vitals, SEO, Best Practices    |
 | Load Testing    | Artillery       | Concurrent users, stress testing        |
 | Security        | Playwright API  | Injection, JWT, 2FA bypass, replay      |
+| Login tokens    | node:test       | Token types, 2FA bypass (`cd server && npm test`) |
 
 ## Test Coverage Matrix
 

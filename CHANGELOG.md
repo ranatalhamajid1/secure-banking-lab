@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Fixed 2FA bypass: the temporary token issued after the password step was accepted as a full login
+- Refresh tokens can no longer be used as access tokens
+
+### Added
+- Token type tests that run without MongoDB (`npm test` in `server`)
+
 ## [1.4.0] - 2026-07-12
 
 ### Added
