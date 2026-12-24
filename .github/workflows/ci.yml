@@ -1,184 +1,61 @@
-# ═══════════════════════════════════════════════════════
-#  SecureBank – CI/CD Pipeline
-#  Triggers on every push and pull request
-# ═══════════════════════════════════════════════════════
-
-name: SecureBank CI/CD
+# Every job fails the run when it fails: nothing here is allowed to pass quietly.
+name: SecureBank CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  # ── Step 1: Lint & Build ──
-  build:
-    name: 🔨 Lint & Build
+  server:
+    name: Server tests
     runs-on: ubuntu-latest
-    
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install root dependencies
-        run: npm ci
-
-      - name: Install client dependencies
-        run: cd client && npm ci
-
-      - name: Install server dependencies
-        run: cd server && npm ci
-
-      - name: Lint client
-        run: cd client && npm run lint
-        continue-on-error: true
-
-      - name: Build client
-        run: cd client && npm run build
-
-  # ── Step 2: E2E Tests (Playwright) ──
-  e2e-tests:
-    name: 🎭 Playwright E2E
-    runs-on: ubuntu-latest
-    needs: build
-
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "echo 'db.runCommand(\"ping\").ok' | mongosh --quiet"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      # Transactions need a replica set, which a plain service container is not
+      - name: Start MongoDB as a replica set
         run: |
-          npm ci
-          cd client && npm ci
-          cd ../server && npm ci
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Start backend
-        run: |
-          cd server && node server.js &
+          docker run -d --name mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for i in $(seq 30); do docker exec mongo mongosh --quiet --eval 'db.adminCommand("ping")' && break; sleep 1; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for i in $(seq 30); do docker exec mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)' && break; sleep 1; done
+      - run: npm ci
+        working-directory: server
+      - run: npm test
+        working-directory: server
         env:
-          PORT: 5000
-          MONGO_URI: mongodb://localhost:27017/banking-lab-test
-          JWT_SECRET: ci_test_jwt_secret
-          NODE_ENV: test
-          ENCRYPTION_KEY: 103885e71369a52f5c175d11565e0e666176f776f0514b0681efd6087dad4fa6
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/securebank_test?replicaSet=rs0
 
-      - name: Start frontend
-        run: |
-          cd client && npm run dev &
-          sleep 5
-
-      - name: Run Playwright tests
-        run: npx playwright test --project=Desktop-Chrome
-        continue-on-error: true
-
-      - name: Upload Playwright report
-        uses: actions/upload-artifact@v4
-        if: always()
+  site:
+    name: Lint, build and browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm ci --prefix client
+      - run: npm run lint --prefix client
+      - run: npm run build --prefix client
+      - run: npx playwright install --with-deps chromium
+      # Starts the API on an in-memory database and the site by itself
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
         with:
           name: playwright-report
-          path: test-results/playwright-report/
-          retention-days: 30
-
-  # ── Step 3: Load Test (Artillery Smoke) ──
-  load-test:
-    name: 🚀 Artillery Smoke Test
-    runs-on: ubuntu-latest
-    needs: build
-
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install server dependencies
-        run: cd server && npm ci
-
-      - name: Install Artillery
-        run: npm install -g artillery
-
-      - name: Start backend
-        run: |
-          cd server && node server.js &
-          sleep 3
-        env:
-          PORT: 5000
-          MONGO_URI: mongodb://localhost:27017/banking-lab-test
-          JWT_SECRET: ci_test_jwt_secret
-          NODE_ENV: test
-          ENCRYPTION_KEY: 103885e71369a52f5c175d11565e0e666176f776f0514b0681efd6087dad4fa6
-
-      - name: Run Artillery smoke test
-        run: npx artillery run tests/artillery/smoke-test.yml
-        continue-on-error: true
-
-  # ── Step 4: Lighthouse CI ──
-  lighthouse:
-    name: 🔦 Lighthouse Audit
-    runs-on: ubuntu-latest
-    needs: build
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install dependencies
-        run: |
-          cd client && npm ci
-          npm install -g @lhci/cli
-
-      - name: Build client
-        run: cd client && npm run build
-
-      - name: Run Lighthouse CI
-        run: lhci autorun
-        continue-on-error: true
-
-      - name: Upload Lighthouse report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lighthouse-report
-          path: test-results/lighthouse/
-          retention-days: 30
+          path: playwright-report/
+          retention-days: 14

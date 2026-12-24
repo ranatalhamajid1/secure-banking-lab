@@ -1,80 +1,15 @@
-# SecureBank – Testing Strategy
+# Testing
 
-## Quality Dimensions
+| What | Tool | Command |
+|---|---|---|
+| Login tokens, transfers, PINs, cards, admin API | node:test, in-memory database | `npm test` in `server` |
+| Balance races, repeated requests and rollback on real MongoDB | node:test | `TEST_MONGO_URI=... npm test` in `server` |
+| Whole journeys, both themes, phone and desktop | Playwright | `npm run test:e2e` |
+| WCAG 2.1 A and AA rules, contrast included | axe-core, inside the Playwright run | `npm run test:e2e` |
+| Load | Artillery | `npm run test:load:smoke` |
 
-| Dimension        | Tool            | Scope                                    |
-|-----------------|-----------------|------------------------------------------|
-| E2E Testing     | Playwright      | UI flows, visual regression, responsive  |
-| Accessibility   | axe-core        | WCAG 2.1 AA compliance                  |
-| Performance     | Lighthouse CI   | Core Web Vitals, SEO, Best Practices    |
-| Load Testing    | Artillery       | Concurrent users, stress testing        |
-| Security        | Playwright API  | Injection, JWT, 2FA bypass, replay      |
-| Login tokens    | node:test       | Token types, 2FA bypass (`cd server && npm test`) |
+Playwright starts the API and the site by itself. `TEST_MONGO_URI` must point at a
+replica set and a database whose name contains `test`, because that database is emptied.
 
-## Test Coverage Matrix
-
-| Feature           | E2E | Visual | A11y | Security | Load | Status |
-|-------------------|-----|--------|------|----------|------|--------|
-| Landing Page      | ✅  | ✅     | ✅   | —        | —    | ✅     |
-| Login             | ✅  | ✅     | ✅   | ✅       | ✅   | ✅     |
-| Register          | ✅  | ✅     | ✅   | —        | —    | ✅     |
-| 2FA               | ✅  | —      | —    | ✅       | —    | ✅     |
-| Logout            | ✅  | —      | —    | —        | —    | ✅     |
-| Dashboard         | ✅  | ✅     | —    | —        | ✅   | ✅     |
-| Transfer          | ✅  | —      | —    | ✅       | ✅   | ✅     |
-| Receipt           | ✅  | —      | —    | ✅ (XSS) | —    | ✅     |
-| Cards             | ✅  | ✅     | —    | —        | —    | ✅     |
-| Admin             | ✅  | —      | —    | ✅       | —    | ✅     |
-| Security Center   | ✅  | ✅     | —    | —        | —    | ✅     |
-| Settings          | ✅  | ✅     | —    | —        | —    | ✅     |
-| Health Endpoint   | —   | —      | —    | —        | ✅   | ✅     |
-| NoSQL Injection   | —   | —      | —    | ✅       | —    | ✅     |
-| Rate Limiting     | —   | —      | —    | ✅       | —    | ✅     |
-| JWT Validation    | —   | —      | —    | ✅       | —    | ✅     |
-
-## Running Tests
-
-```bash
-# E2E Tests (all viewports)
-npm run test:e2e
-
-# E2E Tests (desktop only – faster)
-npm run test:e2e:desktop
-
-# E2E Tests (mobile only)
-npm run test:e2e:mobile
-
-# Security Tests only
-npm run test:security
-
-# Load Testing (full)
-npm run test:load
-
-# Load Testing (CI smoke)
-npm run test:load:smoke
-
-# Lighthouse Audit
-npm run test:lighthouse
-
-# All Tests
-npm run test:all
-```
-
-## Responsive Viewports
-
-| Profile     | Resolution | Device             |
-|------------|------------|--------------------|
-| Desktop    | 1440×900   | Desktop Chrome     |
-| Laptop     | 1366×768   | Desktop Chrome     |
-| Tablet     | 768×1024   | iPad (gen 7)       |
-| Mobile     | 390×844    | iPhone 14          |
-
-## Performance Budgets
-
-| Metric                    | Budget   |
-|--------------------------|----------|
-| First Contentful Paint   | < 2000ms |
-| Largest Contentful Paint | < 3000ms |
-| Time to Interactive      | < 3500ms |
-| Total Blocking Time      | < 300ms  |
-| Cumulative Layout Shift  | < 0.1    |
+CI runs the server tests against a MongoDB 7 replica set, then lint, build and the browser tests.
+A failure in any of them fails the run.
