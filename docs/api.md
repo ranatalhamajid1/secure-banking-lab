@@ -3,7 +3,7 @@
 ## Base URL
 ```
 Development:  http://localhost:5000/api
-Production:   https://api.securebank.com/api
+Production:   /api on the same address as the site
 ```
 
 ## Authentication

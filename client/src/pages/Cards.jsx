@@ -1,502 +1,183 @@
-import React, { useState, useEffect } from 'react';
-import Sidebar from '../components/Sidebar';
-import Navbar from '../components/Navbar';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { motion } from 'motion/react';
+import toast from 'react-hot-toast';
+import api from '../api/axios';
+import CodeField from '../components/CodeField';
+import Dialog from '../components/Dialog';
+import Guilloche from '../components/Guilloche';
 import { useAuth } from '../context/AuthContext';
 import { useCard } from '../context/CardContext';
-import api from '../api/axios';
-import toast from 'react-hot-toast';
-import { motion, AnimatePresence } from 'framer-motion';
-import { CreditCard, Plus, Snowflake, Lock, Globe, MonitorSmartphone, Store, Landmark, RefreshCw } from 'lucide-react';
-import bankingEvents from '../utils/eventDispatcher';
+import { errorText, money } from '../lib/format';
 
-const Card3DFlip = ({ card, isFlipped, onClick }) => {
+const SHOW_FOR = 20;
+const SWITCHES = [
+  ['onlinePayments', 'Online payments'],
+  ['posPayments', 'Payments in shops'],
+  ['internationalTransactions', 'Payments abroad'],
+  ['atmWithdrawals', 'Cash machines'],
+];
+const spaced = (n) => n.replace(/(.{4})(?=.)/g, '$1 ');
+
+function Plastic({ card, details, flipped, onFlip }) {
   return (
-    <div 
-      style={{ perspective: '1000px', width: '380px', height: '240px', cursor: 'pointer', margin: '0 auto' }}
-      onClick={onClick}
-    >
-      <motion.div
-        style={{
-          width: '100%', height: '100%', position: 'relative', transformStyle: 'preserve-3d',
-        }}
-        initial={false}
-        animate={{ rotateY: isFlipped ? 180 : 0 }}
-        transition={{ duration: 0.6, type: 'spring', stiffness: 260, damping: 20 }}
-      >
-        {/* FRONT */}
-        <div style={{
-          position: 'absolute', width: '100%', height: '100%', backfaceVisibility: 'hidden',
-          borderRadius: '16px', background: 'linear-gradient(135deg, #1e1e2d 0%, #0f0f17 100%)',
-          boxShadow: '0 20px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1)',
-          padding: '24px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-          border: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden'
-        }}>
-          {card.status === 'frozen' && (
-            <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.03)', backdropFilter: 'blur(2px)', zIndex: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div style={{ background: 'rgba(0,0,0,0.6)', padding: '12px 24px', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: 600 }}>
-                <Snowflake size={18} color="#06b6d4" /> FROZEN
-              </div>
-            </div>
-          )}
-          
-          <div style={{ position: 'absolute', top: '-50px', right: '-50px', width: '150px', height: '150px', background: 'var(--accent)', opacity: 0.15, filter: 'blur(40px)', borderRadius: '50%' }} />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 1 }}>
-            <span style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>SecureBank</span>
-            <svg width="40" height="24" viewBox="0 0 40 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="12" cy="12" r="12" fill="#EB001B" opacity="0.8"/>
-              <circle cx="28" cy="12" r="12" fill="#F79E1B" opacity="0.8"/>
-            </svg>
-          </div>
-
-          <div style={{ zIndex: 1 }}>
-            <div style={{ width: '48px', height: '36px', background: 'linear-gradient(135deg, #ffd700, #b8860b)', borderRadius: '6px', marginBottom: '16px', border: '1px solid rgba(255,255,255,0.2)' }} />
-            <p style={{ fontSize: '1.25rem', letterSpacing: '2px', color: '#fff', margin: '0 0 8px 0', fontFamily: 'monospace' }}>
-              {card.maskedNumber}
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'rgba(255,255,255,0.7)', fontSize: '0.875rem' }}>
-              <span>{card.cardHolderName.toUpperCase()}</span>
-              <span>{card.expiryDate}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* BACK */}
-        <div style={{
-          position: 'absolute', width: '100%', height: '100%', backfaceVisibility: 'hidden', transform: 'rotateY(180deg)',
-          borderRadius: '16px', background: '#0a0a0f',
-          boxShadow: '0 20px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.05)'
-        }}>
-          <div style={{ width: '100%', height: '48px', background: '#000', marginTop: '32px' }} />
-          <div style={{ padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ flex: 1, height: '36px', background: '#e0e0e0', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 12px' }}>
-                <span style={{ color: '#000', fontWeight: 600, fontFamily: 'monospace', fontStyle: 'italic' }}>{card.cvv || '***'}</span>
-              </div>
-            </div>
-            {card.fullCardNumber && (
-              <p style={{ marginTop: '16px', color: 'var(--text-tertiary)', fontSize: '0.75rem', textAlign: 'center' }}>
-                {card.fullCardNumber.match(/.{1,4}/g).join(' ')}
-              </p>
-            )}
-            <p style={{ marginTop: '16px', color: 'var(--text-tertiary)', fontSize: '0.625rem', textAlign: 'center' }}>
-              This card is for virtual use only. Never share your CVV with anyone.
-            </p>
-          </div>
-        </div>
-      </motion.div>
-    </div>
+    <button type="button" className={`plastic${card.status === 'frozen' ? ' frozen' : ''}`} onClick={onFlip} aria-label={flipped ? 'Show the front of the card' : 'Show the back of the card'}>
+      <motion.span className="plastic-body" style={{ display: 'block' }} animate={{ rotateY: flipped ? 180 : 0 }} transition={{ type: 'spring', stiffness: 150, damping: 19 }}>
+        <span className="plastic-side">
+          <Guilloche seed={card._id} field cx={0.82} cy={0.34} size={0.66} />
+          <span className="face">
+            <span className="spread"><strong className="knockout">SecureBank</strong>{card.status === 'frozen' && <strong className="knockout">Frozen</strong>}</span>
+            <span>
+              <span className="number"><span className="knockout">{card.maskedNumber.replaceAll('*', '•')}</span></span>
+              <span className="spread" style={{ marginTop: '0.6rem' }}><span className="knockout">{card.cardHolderName}</span><span className="knockout">{card.expiryDate}</span></span>
+            </span>
+          </span>
+        </span>
+        <span className="plastic-side back">
+          <span className="soft">{details ? 'Do not share these numbers' : 'Number and CVV are hidden'}</span>
+          <span className="number">{details ? spaced(details.number) : '•••• •••• •••• ••••'}</span>
+          <span className="spread"><span>Expires {card.expiryDate}</span><strong>CVV {details ? details.cvv : '•••'}</strong></span>
+        </span>
+      </motion.span>
+    </button>
   );
-};
+}
 
-const Cards = () => {
+export default function Cards() {
   const { user } = useAuth();
-  const { cards, setCards, cardsLoading: loading, refreshCards } = useCard();
-  const [activeCardIndex, setActiveCardIndex] = useState(0);
-  const [isFlipped, setIsFlipped] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [togglingFreeze, setTogglingFreeze] = useState(false);
+  const { cards, setCards, cardsLoading, refreshCards } = useCard();
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [details, setDetails] = useState(null); // { id, number, cvv }, kept only in this component
+  const [left, setLeft] = useState(0);
 
-  const physicalCards = [
-    {
-      _id: 'mock_debit_1',
-      type: 'debit',
-      cardType: 'Physical Debit',
-      maskedNumber: '**** **** **** 1234',
-      cardHolderName: user?.name || 'Card Holder',
-      expiryDate: '12/28',
-      status: 'active',
-      spendingLimit: { daily: 1000, monthly: 10000 },
-      permissions: { online: true, international: false, atm: true }
-    },
-    {
-      _id: 'mock_credit_1',
-      type: 'credit',
-      cardType: 'Physical Credit',
-      maskedNumber: '**** **** **** 5678',
-      cardHolderName: user?.name || 'Card Holder',
-      expiryDate: '09/27',
-      status: 'active',
-      spendingLimit: { daily: 5000, monthly: 15000 },
-      permissions: { online: true, international: true, atm: false }
-    }
-  ];
-
-  const allCards = [...physicalCards, ...cards.map(c => ({ ...c, type: 'virtual', cardType: 'Virtual Card' }))];
-
-  // Reveal CVV states
-  const [showRevealModal, setShowRevealModal] = useState(false);
-  const [revealPin, setRevealPin] = useState('');
-  const [revealing, setRevealing] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(0);
+  const card = cards[Math.min(index, cards.length - 1)];
 
   useEffect(() => {
-    let timer;
-    const activeCard = allCards[activeCardIndex];
-    if (timeLeft > 0) {
-      timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
-    } else if (timeLeft === 0 && activeCard?.cvv) {
-      const virtualIndex = activeCardIndex - physicalCards.length;
-      if (virtualIndex >= 0) {
-        const updatedCards = [...cards];
-        updatedCards[virtualIndex].cvv = null;
-        updatedCards[virtualIndex].fullCardNumber = null;
-        setCards(updatedCards);
-        setIsFlipped(false);
-      }
-    }
-    return () => clearTimeout(timer);
-  }, [timeLeft, cards, activeCardIndex, allCards, physicalCards.length]);
+    if (!details) return undefined;
+    if (left === 0) { setDetails(null); setFlipped(false); return undefined; }
+    const tick = setTimeout(() => setLeft(left - 1), 1000);
+    return () => clearTimeout(tick);
+  }, [details, left]);
 
-  const handleGenerateCard = async () => {
-    setGenerating(true);
+  const reveal = (id, number, cvv) => { setDetails({ id, number, cvv }); setLeft(SHOW_FOR); setFlipped(true); };
+  const patch = (id, change) => setCards((all) => all.map((c) => (c._id === id ? { ...c, ...change } : c)));
+
+  const act = async (work, fallback) => {
+    setBusy(true);
+    try { await work(); } catch (err) { toast.error(errorText(err, fallback)); } finally { setBusy(false); }
+  };
+
+  const create = () => act(async () => {
+    const { fullCardNumber, cvv, ...fresh } = (await api.post('/cards/create')).data.data.card;
+    setIndex(cards.length);
+    setCards((all) => [...all, fresh]);
+    reveal(fresh._id, fullCardNumber, cvv);
+  }, 'Could not create the card. Try again.');
+
+  const freeze = () => act(async () => {
+    const res = await api.patch(`/cards/${card._id}/freeze`);
+    patch(card._id, { status: res.data.data.card.status });
+    setDetails(null);
+    setFlipped(false);
+  }, 'Could not change the card. Try again.');
+
+  const flick = async (key, on) => {
+    const before = card.permissions;
+    patch(card._id, { permissions: { ...before, [key]: on } });
     try {
-      const res = await api.post('/cards/create');
-      toast.success(res.data.message);
-      // We push the new card with full details (including CVV) so user can see it once
-      setCards(prev => [...prev, res.data.card]);
-      setActiveCardIndex(physicalCards.length + cards.length);
-      // Auto flip to back to show CVV
-      setTimeout(() => setIsFlipped(true), 500);
-      // Notify AppDataProvider
-      bankingEvents.emit('card:created', res.data.card);
+      await api.patch(`/cards/${card._id}/permissions`, { permissions: { [key]: on } });
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to create card');
-    } finally {
-      setGenerating(false);
+      patch(card._id, { permissions: before });
+      toast.error(errorText(err, 'Could not save that switch. Try again.'));
     }
   };
 
-  const handleToggleFreeze = async () => {
-    const card = allCards[activeCardIndex];
-    if (!card) return;
-    if (card.type !== 'virtual') return toast.error('Physical card controls are managed at branches.');
-    setTogglingFreeze(true);
-    try {
-      const res = await api.patch(`/cards/${card._id}/freeze`);
-      toast.success(res.data.message);
-      const virtualIndex = activeCardIndex - physicalCards.length;
-      if (virtualIndex >= 0) {
-        const updatedCards = [...cards];
-        updatedCards[virtualIndex].status = res.data.card.status;
-        setCards(updatedCards);
-      }
-      setIsFlipped(false);
-    } catch (err) {
-      toast.error('Failed to update card status');
-    } finally {
-      setTogglingFreeze(false);
-    }
-  };
-
-  const handleTogglePermission = async (key, value) => {
-    const card = allCards[activeCardIndex];
-    if (!card || card.status === 'frozen') return;
-    if (card.type !== 'virtual') return toast.error('Physical card permissions are read-only online.');
-    
-    const virtualIndex = activeCardIndex - physicalCards.length;
-    if (virtualIndex < 0) return;
-
-    // Optimistic update
-    const updatedCards = [...cards];
-    updatedCards[virtualIndex].permissions[key] = value;
-    setCards(updatedCards);
-
-    try {
-      await api.patch(`/cards/${card._id}/permissions`, {
-        permissions: { [key]: value }
-      });
-    } catch (err) {
-      toast.error('Failed to update permission');
-      // Revert on error
-      updatedCards[virtualIndex].permissions[key] = !value;
-      setCards([...updatedCards]);
-    }
-  };
-
-  const handleRevealSubmit = async (e) => {
+  const unlock = async (e) => {
     e.preventDefault();
-    if (revealPin.length !== 4) return toast.error('PIN must be 4 digits');
-    setRevealing(true);
-    
+    setBusy(true);
+    setError('');
     try {
-      const card = allCards[activeCardIndex];
-      if (card.type !== 'virtual') {
-        setRevealing(false);
-        return toast.error('Physical card details cannot be revealed online.');
-      }
-      const res = await api.post(`/cards/${card._id}/reveal-cvv`, { pin: revealPin });
-      
-      const virtualIndex = activeCardIndex - physicalCards.length;
-      if (virtualIndex >= 0) {
-        const updatedCards = [...cards];
-        updatedCards[virtualIndex].cvv = res.data.cvv;
-        updatedCards[virtualIndex].fullCardNumber = res.data.cardNumber;
-        setCards(updatedCards);
-      }
-      
-      setShowRevealModal(false);
-      setRevealPin('');
-      toast.success('Details revealed for 20 seconds');
-      setIsFlipped(true);
-      setTimeLeft(20);
+      const { cardNumber, cvv } = (await api.post(`/cards/${card._id}/reveal-cvv`, { pin })).data.data;
+      setAsking(false);
+      reveal(card._id, cardNumber, cvv);
     } catch (err) {
-      const msg = err.response?.data?.message || 'Failed to reveal details';
-      toast.error(msg);
-      if (err.response?.data?.cardDeleted) {
-        // Card was corrupted and deleted by the server — refresh list
-        refreshCards();
-        setActiveCardIndex(0);
-        setShowRevealModal(false);
-        setRevealPin('');
-      }
+      if (err.response?.data?.cardDeleted) { setAsking(false); toast.error(err.response.data.message); refreshCards(); } else setError(errorText(err, 'Could not show the numbers. Try again.'));
     } finally {
-      setRevealing(false);
+      setPin('');
+      setBusy(false);
     }
   };
 
-  if (loading) {
+  if (!card) {
     return (
-      <div className="app-container">
-        <Sidebar />
-        <main className="main-content">
-          <Navbar />
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '100px' }}>
-            <RefreshCw className="spin" size={32} color="var(--accent)" />
-          </div>
-        </main>
-      </div>
+      <>
+        <h1>Cards</h1>
+        <div className="stack" style={{ justifyItems: 'start' }}>
+          <p>{cardsLoading ? 'Loading your cards' : 'You have no virtual card yet. Create one and its number and CVV are shown for 20 seconds.'}</p>
+          {!cardsLoading && <button type="button" className="btn" onClick={create} disabled={busy}>{busy ? 'Creating' : 'Create a virtual card'}</button>}
+        </div>
+      </>
     );
   }
 
-  const activeCard = allCards[activeCardIndex] || allCards[0];
+  const frozen = card.status === 'frozen';
+  const showing = details?.id === card._id ? details : null;
+  const canCreate = !cards.some((c) => c.status === 'active');
 
   return (
-    <div className="app-container">
-      <Sidebar />
-      <main className="main-content">
-        <Navbar />
-        
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '32px', maxWidth: '1000px', margin: '0 auto', width: '100%', paddingBottom: '40px' }}>
-          
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0' }}>
-            <h1 style={{ fontSize: '1.75rem', margin: 0, color: 'var(--text-heading)' }}>My Cards</h1>
-          </div>
-
-          <div style={{ display: 'flex', gap: '16px', overflowX: 'auto', paddingBottom: '16px', scrollbarWidth: 'thin' }}>
-            {allCards.map((c, idx) => (
-              <div 
-                key={c._id} 
-                onClick={() => { setActiveCardIndex(idx); setIsFlipped(false); }}
-                style={{ 
-                  minWidth: '240px', padding: '16px', borderRadius: '12px', cursor: 'pointer',
-                  background: activeCardIndex === idx ? 'var(--accent-ultra-light)' : 'var(--bg-card)',
-                  border: `1px solid ${activeCardIndex === idx ? 'var(--accent)' : 'var(--border-color)'}`,
-                  transition: 'all 0.2s'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ fontWeight: 600, fontSize: '0.9375rem', color: activeCardIndex === idx ? 'var(--accent)' : 'var(--text-primary)' }}>{c.cardType}</span>
-                  <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '12px', background: c.status === 'active' ? 'rgba(0,200,150,0.15)' : 'rgba(255,90,90,0.15)', color: c.status === 'active' ? '#00C896' : '#FF5A5A' }}>
-                    {c.status.toUpperCase()}
-                  </span>
-                </div>
-                <div style={{ fontFamily: 'monospace', letterSpacing: '1px', color: 'var(--text-secondary)' }}>{c.maskedNumber}</div>
-              </div>
-            ))}
-            <div 
-                onClick={handleGenerateCard}
-                style={{ 
-                  minWidth: '240px', padding: '16px', borderRadius: '12px', cursor: generating ? 'not-allowed' : 'pointer',
-                  background: 'var(--bg-secondary)', border: '1px dashed var(--border-color)',
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-secondary)'
-                }}
-              >
-                <Plus size={24} />
-                <span style={{ fontWeight: 600 }}>{generating ? 'Generating...' : 'New Virtual Card'}</span>
-              </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '32px', flexWrap: 'wrap' }}>
-              
-              {/* Left Column: Card Visual & Actions */}
-              <div style={{ flex: '1 1 400px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <div style={{ padding: '32px 0', display: 'flex', justifyContent: 'center' }}>
-                  <Card3DFlip 
-                    card={activeCard} 
-                    isFlipped={isFlipped} 
-                    onClick={() => setIsFlipped(!isFlipped)} 
-                  />
-                  <div style={{ textAlign: 'center', marginTop: '16px', fontSize: '0.875rem', color: 'var(--text-tertiary)' }}>
-                    Tap card to flip
-                  </div>
-                </div>
-
-                <div className="glass-panel" style={{ padding: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                    <h3 style={{ margin: 0, fontSize: '1.125rem', color: 'var(--text-heading)' }}>Card Controls</h3>
-                  </div>
-                  
-                  <div style={{ display: 'flex', gap: '16px' }}>
-                    <button 
-                      onClick={handleToggleFreeze}
-                      disabled={togglingFreeze}
-                      style={{ 
-                        flex: 1, padding: '16px', borderRadius: '12px', border: `1px solid ${activeCard.status === 'frozen' ? 'var(--accent)' : 'var(--border-color)'}`,
-                        background: activeCard.status === 'frozen' ? 'var(--accent-ultra-light)' : 'var(--bg-secondary)',
-                        color: activeCard.status === 'frozen' ? 'var(--accent)' : 'var(--text-primary)',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', cursor: 'pointer', transition: 'all 0.2s'
-                      }}
-                    >
-                      <Snowflake size={24} />
-                      <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
-                        {activeCard.status === 'frozen' ? 'Unfreeze Card' : 'Freeze Card'}
-                      </span>
-                    </button>
-
-                    <button 
-                      onClick={() => setShowRevealModal(true)}
-                      disabled={activeCard.status === 'frozen' || timeLeft > 0}
-                      style={{ 
-                      flex: 1, padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)',
-                      background: 'var(--bg-secondary)', color: 'var(--text-primary)',
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', 
-                      cursor: (activeCard.status === 'frozen' || timeLeft > 0) ? 'not-allowed' : 'pointer', transition: 'all 0.2s'
-                    }}>
-                      <Lock size={24} color={timeLeft > 0 ? "var(--success)" : "currentColor"} />
-                      <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
-                        {timeLeft > 0 ? `Hiding in ${timeLeft}s` : 'Reveal Details'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column: Permissions & Limits */}
-              <div style={{ flex: '1 1 450px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                
-                <div className="glass-panel" style={{ padding: '32px' }}>
-                  <h3 style={{ fontSize: '1.125rem', marginBottom: '24px', color: 'var(--text-heading)' }}>Card Permissions</h3>
-                  
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    
-                    {[
-                      { key: 'onlinePayments', icon: <Globe size={20} />, title: 'Online Payments', desc: 'Allow purchases on websites and apps' },
-                      { key: 'internationalTransactions', icon: <Landmark size={20} />, title: 'International Transactions', desc: 'Allow payments outside your country' },
-                      { key: 'posPayments', icon: <Store size={20} />, title: 'In-Store Shopping / POS', desc: 'Allow contactless & chip payments' },
-                      { key: 'atmWithdrawals', icon: <MonitorSmartphone size={20} />, title: 'ATM Withdrawals', desc: 'Allow cash withdrawals at ATMs' },
-                    ].map(perm => (
-                      <div key={perm.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px', background: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)', opacity: activeCard.status === 'frozen' ? 0.5 : 1 }}>
-                        <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                          <div style={{ color: activeCard.permissions[perm.key] ? 'var(--accent)' : 'var(--text-tertiary)' }}>
-                            {perm.icon}
-                          </div>
-                          <div>
-                            <p style={{ fontWeight: 600, margin: '0 0 4px 0', color: 'var(--text-primary)' }}>{perm.title}</p>
-                            <p style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)', margin: 0 }}>{perm.desc}</p>
-                          </div>
-                        </div>
-                        
-                        {/* Toggle Switch */}
-                        <div 
-                          onClick={() => handleTogglePermission(perm.key, !activeCard.permissions[perm.key])}
-                          style={{ 
-                            width: '44px', height: '24px', borderRadius: '12px', 
-                            background: activeCard.permissions[perm.key] ? 'var(--success)' : 'var(--bg-secondary)', 
-                            position: 'relative', cursor: activeCard.status === 'frozen' ? 'not-allowed' : 'pointer', transition: 'background 0.2s', 
-                            border: `1px solid ${activeCard.permissions[perm.key] ? 'var(--success)' : 'var(--border-color)'}` 
-                          }}
-                        >
-                          <div style={{ width: '20px', height: '20px', borderRadius: '50%', background: '#fff', position: 'absolute', top: '1px', left: activeCard.permissions[perm.key] ? '21px' : '1px', transition: 'left 0.2s' }} />
-                        </div>
-                      </div>
-                    ))}
-
-                  </div>
-                </div>
-
-                <div className="glass-panel" style={{ padding: '32px' }}>
-                  <h3 style={{ fontSize: '1.125rem', marginBottom: '24px', color: 'var(--text-heading)' }}>Spending Limits</h3>
-                  
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <span style={{ fontWeight: 500, fontSize: '0.9375rem' }}>Daily Limit</span>
-                        <span style={{ fontWeight: 600, color: 'var(--accent)' }}>$0 / ${activeCard.spendingLimit.daily}</span>
-                      </div>
-                      <div style={{ height: '8px', background: 'var(--bg-secondary)', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div style={{ width: '0%', height: '100%', background: 'var(--accent)', borderRadius: '4px' }} />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <span style={{ fontWeight: 500, fontSize: '0.9375rem' }}>Monthly Limit</span>
-                        <span style={{ fontWeight: 600, color: 'var(--success)' }}>$240 / ${activeCard.spendingLimit.monthly}</span>
-                      </div>
-                      <div style={{ height: '8px', background: 'var(--bg-secondary)', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div style={{ width: '5%', height: '100%', background: 'var(--success)', borderRadius: '4px' }} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-
+    <>
+      <div className="spread">
+        <h1>Cards</h1>
+        {canCreate && <button type="button" className="btn plain compact" onClick={create} disabled={busy}>Create another card</button>}
+      </div>
+      {cards.length > 1 && (
+        <div className="chips" role="group" aria-label="Your cards">
+          {cards.map((c, i) => <button key={c._id} type="button" aria-pressed={c === card} onClick={() => { setIndex(i); setFlipped(false); }}>Ends in {c.maskedNumber.slice(-4)}</button>)}
         </div>
-      </main>
-
-      {/* Reveal CVV Modal */}
-      <AnimatePresence>
-        {showRevealModal && (
-          <div className="modal-overlay">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="modal-content glass-panel"
-              style={{ padding: '32px', maxWidth: '400px', width: '90%' }}
-            >
-              <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-                <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'rgba(139, 92, 246, 0.2)', color: '#8b5cf6', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-                  <Lock size={28} />
-                </div>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 8px 0' }}>Security Check</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem', margin: 0 }}>
-                  Enter your Transfer PIN to reveal card details. Details will be visible for 20 seconds.
-                </p>
-              </div>
-
-              <form onSubmit={handleRevealSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div>
-                  <input
-                    type="password"
-                    value={revealPin}
-                    onChange={(e) => setRevealPin(e.target.value.replace(/\D/g, ''))}
-                    className="input-field"
-                    placeholder="••••"
-                    maxLength="4"
-                    required
-                    style={{ textAlign: 'center', letterSpacing: '12px', fontSize: '1.5rem', height: '60px' }}
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: '12px' }}>
-                  <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={() => setShowRevealModal(false)} disabled={revealing}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn-primary" style={{ flex: 1 }} disabled={revealing || revealPin.length !== 4}>
-                    {revealing ? 'Verifying...' : 'Reveal'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+      )}
+      <div className="cards-layout">
+        <div className="stack">
+          <Plastic key={card._id} card={card} details={showing} flipped={flipped} onFlip={() => setFlipped(!flipped)} />
+          <p className="soft" aria-live="polite">{showing ? `Hiding the numbers in ${left} seconds` : 'Select the card to turn it over.'}</p>
+          <div className="row">
+            <button type="button" className="btn" disabled={busy || frozen || !!showing} onClick={() => { setError(''); setAsking(true); }}>Show numbers</button>
+            <button type="button" className={frozen ? 'btn plain' : 'btn warn'} disabled={busy} onClick={freeze}>{frozen ? 'Unfreeze card' : 'Freeze card'}</button>
           </div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-};
+        </div>
+        <section>
+          <h2>Where it can be used</h2>
+          <p className="soft" style={{ margin: '0.6rem 0 0.8rem' }}>{frozen ? 'Unfreeze the card to change these.' : 'These choices are saved, but this demo has no shop, so nothing is ever charged to a card.'}</p>
+          {SWITCHES.map(([key, label]) => (
+            <div className="setting" key={key}>
+              <span id={`switch-${key}`}>{label}</span>
+              <button type="button" role="switch" className="switch" aria-labelledby={`switch-${key}`} aria-checked={!!card.permissions?.[key]} disabled={frozen} onClick={() => flick(key, !card.permissions[key])} />
+            </div>
+          ))}
+          <div className="setting"><span>Daily limit</span><strong>{money(card.spendingLimit?.daily)}</strong></div>
+          <div className="setting"><span>Monthly limit</span><strong>{money(card.spendingLimit?.monthly)}</strong></div>
+        </section>
+      </div>
 
-export default Cards;
+      {asking && (
+        <Dialog title="Show card numbers" onClose={() => { setAsking(false); setPin(''); }}>
+          {user.hasTransferPin ? (
+            <form onSubmit={unlock} className="stack">
+              <p>They stay on screen for {SHOW_FOR} seconds, and the request is written to the audit log.</p>
+              {error && <p className="notice" role="alert">{error}</p>}
+              <CodeField label="Transfer PIN" value={pin} onChange={setPin} autoFocus />
+              <div className="row">
+                <button type="submit" className="btn" disabled={busy || pin.length !== 4}>{busy ? 'Checking' : 'Show numbers'}</button>
+                <button type="button" className="btn plain" onClick={() => setAsking(false)}>Cancel</button>
+              </div>
+            </form>
+          ) : <p>You need a transfer PIN first. <Link to="/security">Set one now</Link></p>}
+        </Dialog>
+      )}
+    </>
+  );
+}

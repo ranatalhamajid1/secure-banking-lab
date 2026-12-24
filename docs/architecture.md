@@ -25,7 +25,7 @@ graph TB
     subgraph Middleware["🛡️ Middleware Stack"]
         P[Helmet] --> Q[CORS]
         Q --> R[Rate Limiter]
-        R --> S[Mongo Sanitize]
+        R --> S[Input type checks]
         S --> T[HPP]
         T --> U[Request ID]
         U --> V[Response Time]
@@ -59,7 +59,7 @@ sequenceDiagram
     M->>M: Helmet Security Headers
     M->>M: CORS Validation
     M->>M: Rate Limit Check
-    M->>M: Mongo Sanitize
+    M->>M: Input type checks
     M->>R: Route Match
     R->>CT: Controller Handler
     CT->>DB: Database Operation

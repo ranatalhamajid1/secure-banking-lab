@@ -2,16 +2,16 @@ const VirtualCard = require('../models/VirtualCard');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const { encrypt, decrypt } = require('../utils/encryption');
 
 class CardService {
     static generateCardNumber() {
-        let num = '4' + Math.floor(Math.random() * 100000000000000).toString().padStart(14, '0');
-        return num + Math.floor(Math.random() * 10).toString();
+        return '4' + Array.from({ length: 15 }, () => crypto.randomInt(10)).join('');
     }
 
     static generateCVV() {
-        return Math.floor(100 + Math.random() * 900).toString();
+        return crypto.randomInt(100, 1000).toString();
     }
 
     static async createCard(userId, ipAddress, userAgent) {
@@ -110,11 +110,16 @@ class CardService {
         }
 
         if (permissions) {
-            card.permissions = { ...card.permissions, ...permissions };
+            for (const key of ['onlinePayments', 'internationalTransactions', 'atmWithdrawals', 'posPayments']) {
+                if (typeof permissions[key] === 'boolean') card.set(`permissions.${key}`, permissions[key]);
+            }
         }
         
         if (spendingLimit) {
-            card.spendingLimit = { ...card.spendingLimit, ...spendingLimit };
+            for (const key of ['daily', 'monthly']) {
+                const value = Number(spendingLimit[key]);
+                if (spendingLimit[key] !== undefined && value >= 0) card.set(`spendingLimit.${key}`, value);
+            }
         }
 
         await card.save();
@@ -131,7 +136,7 @@ class CardService {
     }
 
     static async revealCVV(userId, cardId, pin, ipAddress, userAgent) {
-        if (!pin) {
+        if (typeof pin !== 'string' || !pin) {
             const error = new Error('PIN is required to reveal CVV');
             error.statusCode = 400;
             throw error;

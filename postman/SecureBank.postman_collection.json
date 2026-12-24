@@ -337,7 +337,7 @@
               "mode": "raw",
               "raw": "{\n  \"email\": { \"$ne\": null },\n  \"password\": { \"$gt\": \"\" }\n}"
             },
-            "description": "EXPECTED: 400 or 401. Mongo-sanitize should strip the $ operators."
+            "description": "EXPECTED: 400 or 401. Only plain strings are accepted."
           }
         },
         {

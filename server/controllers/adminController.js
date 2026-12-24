@@ -5,8 +5,8 @@ const AuditLog = require('../models/AuditLog');
 
 // Helper for pagination
 const getPagination = (req) => {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 50; // Default 50 items per page
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     const skip = (page - 1) * limit;
     return { page, limit, skip };
 };
@@ -17,9 +17,10 @@ exports.getUsers = async (req, res) => {
         const { page, limit, skip } = getPagination(req);
         const total = await User.countDocuments();
         
-        // Fix Data Leakage: exclude 2FA and transfer pin secrets
+        // Name the fields that may leave the server. A list of exclusions missed
+        // refreshToken, transferPinHash and twoFactorSecretPending.
         const users = await User.find()
-            .select('-password -twoFactorSecret -transferPin')
+            .select('name email role accountBalance twoFactorEnabled createdAt')
             .skip(skip)
             .limit(limit);
 
@@ -61,6 +62,7 @@ exports.getCards = async (req, res) => {
         const total = await VirtualCard.countDocuments();
 
         const cards = await VirtualCard.find()
+            .select('-cvv -cardNumber')
             .populate('user', 'name email')
             .skip(skip)
             .limit(limit)

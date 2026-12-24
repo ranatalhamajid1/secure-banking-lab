@@ -1,481 +1,132 @@
-import React, { useState, useRef, useCallback } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import api from '../api/axios';
-import toast from 'react-hot-toast';
-import { Send, ArrowRight, CheckCircle, XCircle, Download, Printer, Share2, Hash, Clock } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useTransaction } from '../context/TransactionContext';
 import bankingEvents from '../utils/eventDispatcher';
+import { errorText, money, newRequestId } from '../lib/format';
+import CodeField from './CodeField';
+import Receipt from './Receipt';
 
-const TransferForm = ({ onTransferSuccess }) => {
+const slide = {
+  initial: { x: 28, opacity: 0 },
+  animate: { x: 0, opacity: 1, transition: { type: 'spring', stiffness: 380, damping: 34 } },
+  exit: { x: -28, opacity: 0, transition: { duration: 0.12 } },
+};
+
+export default function TransferForm() {
   const { user } = useAuth();
-  const navigate = useNavigate();
-  const emailRef = useRef(null);
-  const amountRef = useRef(null);
-  const pinRef = useRef(null);
-  const [loading, setLoading] = useState(false);
-  const abortRef = useRef(null);
+  const { transactions } = useTransaction();
+  const [step, setStep] = useState('details'); // details, confirm, done
+  const [email, setEmail] = useState('');
+  const [amount, setAmount] = useState('');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState(null);
+  // One id per intended transfer. Sending again after a lost reply reuses it, so it cannot pay twice.
+  const requestId = useRef(null);
 
-  // Modal states
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [confirmData, setConfirmData] = useState({ email: '', amount: '' });
-  const [status, setStatus] = useState('idle'); // 'idle', 'success', 'error'
-  const [errorMsg, setErrorMsg] = useState('');
-  const [transactionData, setTransactionData] = useState(null);
-  const currentRequestIdRef = useRef(null);
+  const recent = useMemo(() => {
+    const people = new Map();
+    for (const tx of transactions) {
+      const other = tx.sender?.email === user?.email ? tx.receiver : tx.sender;
+      if (other?.email && !people.has(other.email)) people.set(other.email, other.name);
+      if (people.size === 4) break;
+    }
+    return [...people];
+  }, [transactions, user?.email]);
 
-  const recentContacts = [
-    { initial: 'J', email: 'john@example.com', color: '#3b82f6' },
-    { initial: 'S', email: 'sarah@example.com', color: '#10b981' },
-    { initial: 'M', email: 'mike@example.com', color: '#f59e0b' },
-    { initial: 'A', email: 'alice@example.com', color: '#8b5cf6' },
-  ];
-
-  const handlePreSubmit = (e) => {
+  const review = (e) => {
     e.preventDefault();
-
-    if (loading || showConfirm) return;
-
-    if (!user?.hasTransferPin) {
-      toast.error("Please setup Transfer PIN first", { id: 'pin-setup' });
-      navigate("/security");
-      return;
-    }
-
-    const emailVal = emailRef.current?.value;
-    const amountVal = amountRef.current?.value;
-
-    if (!emailVal || !amountVal) {
-      toast.error('Please fill all fields', { id: 'fill-fields' });
-      return;
-    }
-
-    if (isNaN(amountVal) || Number(amountVal) <= 0) {
-      toast.error('Please enter a valid amount', { id: 'valid-amount' });
-      return;
-    }
-
-    currentRequestIdRef.current = `${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
-    setConfirmData({ email: emailVal, amount: amountVal });
-    setShowConfirm(true);
+    const n = Number(amount);
+    if (email.trim().toLowerCase() === user.email) { setError('That is your own account. Enter someone else’s email.'); return; }
+    if (n > user.accountBalance) { setError(`You have ${money(user.accountBalance)}. Enter a smaller amount.`); return; }
+    setError('');
+    requestId.current = newRequestId();
+    setStep('confirm');
   };
 
-  const executeTransfer = useCallback(async () => {
-    if (loading) return; // Prevent duplicate execution
-
-    const pinVal = pinRef.current?.value;
-    if (!pinVal || pinVal.length !== 4) {
-      toast.error('Please enter a 4-digit PIN', { id: 'pin-error' });
-      return;
-    }
-
-    setLoading(true);
-
-    // Use persisted requestId for retries of the same intent
-    const requestId = currentRequestIdRef.current;
-
-    // Create abort controller for timeout
-    const controller = new AbortController();
-    abortRef.current = controller;
-
+  const send = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
     try {
       const res = await api.post('/transactions/transfer', {
-        receiverEmail: confirmData.email,
-        amount: Number(confirmData.amount),
-        pin: pinVal,
-        requestId
-      }, {
-        signal: controller.signal
+        receiverEmail: email.trim(), amount: Number(amount), pin, requestId: requestId.current,
       });
-
-      if (res.data.success) {
-        const receipt = res.data.data?.receipt;
-        setTransactionData(receipt);
-        setStatus('success');
-
-        // Emit event for AppDataProvider to handle all refreshes
-        bankingEvents.emit('transaction:success', receipt);
-
-        // Legacy callback support
-        if (onTransferSuccess) {
-          onTransferSuccess();
-        }
-      }
-    } catch (error) {
-      if (error.name === 'CanceledError' || error.code === 'ERR_CANCELED') {
-        setStatus('error');
-        setErrorMsg('Transfer was cancelled');
-      } else {
-        setStatus('error');
-        setErrorMsg(error.response?.data?.message || 'Transfer failed');
-      }
+      setReceipt(res.data.data.receipt);
+      setStep('done');
+      bankingEvents.emit('transaction:success', res.data.data.receipt);
+    } catch (err) {
+      setError(errorText(err, 'The transfer did not go through. No money moved.'));
+      // The server has closed this id, so another try needs a new one
+      if (err.response && err.response.status < 500) requestId.current = newRequestId();
     } finally {
-      setLoading(false);
-      abortRef.current = null;
+      setPin('');
+      setBusy(false);
     }
-  }, [loading, confirmData, onTransferSuccess]);
-
-  const resetForm = () => {
-    setShowConfirm(false);
-    setLoading(false);
-    setStatus('idle');
-    setErrorMsg('');
-    setTransactionData(null);
-    if (emailRef.current) emailRef.current.value = '';
-    if (amountRef.current) amountRef.current.value = '';
-    if (pinRef.current) pinRef.current.value = '';
-    setConfirmData({ email: '', amount: '' });
   };
 
-  const handleCancel = () => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-    }
-    setShowConfirm(false);
-    setLoading(false);
-    setStatus('idle');
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleShare = async () => {
-    if (!transactionData) return;
-    const text = `SecureBank Transfer Receipt\nRef: ${transactionData.reference}\nAmount: $${Number(transactionData.amount).toFixed(2)}\nTo: ${transactionData.receiver?.name || transactionData.receiver?.email}\nDate: ${new Date(transactionData.createdAt).toLocaleString()}\nStatus: ${transactionData.status}`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'SecureBank Receipt', text });
-      } catch (e) {
-        // User cancelled share dialog
-      }
-    } else {
-      await navigator.clipboard.writeText(text);
-      toast.success('Receipt copied to clipboard', { id: 'receipt-copy' });
-    }
+  const reset = () => {
+    setStep('details'); setEmail(''); setAmount(''); setReceipt(null); setError('');
   };
 
   return (
-    <>
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="glass-panel"
-        style={{ padding: '24px', flex: '1 1 300px', minWidth: '280px', display: 'flex', flexDirection: 'column' }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '24px' }}>
-          <div style={{
-            width: '32px', height: '32px', borderRadius: '8px',
-            background: 'var(--accent-light)', color: 'var(--accent)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Send size={16} />
-          </div>
-          <h3 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-heading)', margin: 0 }}>Quick Transfer</h3>
-        </div>
+    <section className="panel" id="transfer-section" aria-labelledby="transfer-title" style={{ overflow: 'hidden' }}>
+      <h2 id="transfer-title" style={{ fontSize: '1.6rem', marginBottom: '1.1rem' }}>
+        {step === 'details' ? 'Send money' : step === 'confirm' ? `Send ${money(amount)}?` : 'Money sent'}
+      </h2>
+      {error && <p className="notice" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
 
-        {/* Recent Contacts */}
-        <div style={{ marginBottom: '20px' }}>
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Recent Contacts</p>
-          <div style={{ display: 'flex', gap: '12px' }}>
-            {recentContacts.map((c, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  if (emailRef.current) emailRef.current.value = c.email;
-                }}
-                title={c.email}
-                style={{
-                  width: '36px', height: '36px', borderRadius: '50%',
-                  background: c.color + '20', color: c.color, border: 'none',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer',
-                  transition: 'transform 0.2s',
-                }}
-                onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
-                onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
-              >
-                {c.initial}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form onSubmit={handlePreSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1 }}>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
-              Recipient Email
-            </label>
-            <input
-              type="email"
-              ref={emailRef}
-              className="input-field"
-              placeholder="john@example.com"
-              required
-            />
-          </div>
-          <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
-              Amount
-            </label>
-            <div style={{ position: 'relative' }}>
-              <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', fontWeight: 600 }}>$</span>
-              <input
-                type="number"
-                ref={amountRef}
-                className="input-field"
-                placeholder="0.00"
-                min="1"
-                step="0.01"
-                required
-                style={{ paddingLeft: '32px', fontSize: '1.25rem', fontWeight: 600, height: '56px' }}
-              />
+      <AnimatePresence mode="wait" initial={false}>
+        {step === 'details' && (
+          <motion.form key="details" onSubmit={review} {...slide}>
+            <div className="field">
+              <label htmlFor="to">Their email address</label>
+              <input id="to" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
-          </div>
-          <button type="submit" disabled={loading || showConfirm} className="btn-primary" style={{ marginTop: 'auto', width: '100%', padding: '16px' }}>
-            <ArrowRight size={18} /> {loading ? "Processing..." : "Send Money"}
-          </button>
-        </form>
-      </motion.div>
+            {recent.length > 0 && (
+              <div className="chips" role="group" aria-label="People you have dealt with before">
+                {recent.map(([address, name]) => (
+                  <button key={address} type="button" aria-pressed={email === address} onClick={() => setEmail(address)}>{name}</button>
+                ))}
+              </div>
+            )}
+            <div className="field amount">
+              <label htmlFor="amount">Amount</label>
+              <div className="affix">
+                <span aria-hidden="true">$</span>
+                <input id="amount" type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+              </div>
+            </div>
+            {user?.hasTransferPin
+              ? <button type="submit" className="btn">Review transfer</button>
+              : <p className="notice">You need a transfer PIN first. <Link to="/security">Set one now</Link></p>}
+          </motion.form>
+        )}
 
-      {/* Confirmation/Success Modal */}
-      <AnimatePresence>
-        {showConfirm && (
-          <div className="modal-overlay">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="modal-content"
-              style={{ padding: '32px', maxWidth: '440px', width: '90%', textAlign: 'center', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '24px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}
-            >
-              {status === 'idle' && (
-                <>
-                  <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'var(--accent-light)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-                    <Send size={28} />
-                  </div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '8px' }}>Confirm Transfer</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem', marginBottom: '24px' }}>
-                    You are about to send money to<br />
-                    <strong style={{ color: 'var(--text-primary)' }}>{confirmData.email}</strong>
-                  </p>
-                  <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--text-heading)', marginBottom: '32px', letterSpacing: '-0.02em' }}>
-                    ${Number(confirmData.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </div>
+        {step === 'confirm' && (
+          <motion.form key="confirm" onSubmit={send} {...slide}>
+            <p>To <strong style={{ overflowWrap: 'anywhere' }}>{email}</strong>. You will have {money(user.accountBalance - Number(amount))} left.</p>
+            <CodeField label="Transfer PIN" value={pin} onChange={setPin} autoFocus />
+            <div className="row">
+              <button type="submit" className="btn" disabled={busy || pin.length !== 4}>{busy ? 'Sending' : 'Send money'}</button>
+              <button type="button" className="btn plain" onClick={() => { setStep('details'); setPin(''); setError(''); }} disabled={busy}>Go back</button>
+            </div>
+          </motion.form>
+        )}
 
-                  <div style={{ marginBottom: '24px' }}>
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.8125rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
-                      Enter 4-Digit Transfer PIN
-                    </label>
-                    <input
-                      type="password"
-                      ref={pinRef}
-                      onChange={(e) => {
-                        e.target.value = e.target.value.replace(/\D/g, '');
-                      }}
-                      className="input-field"
-                      placeholder="••••"
-                      maxLength="4"
-                      required
-                      style={{ textAlign: 'center', letterSpacing: '8px', fontSize: '1.25rem' }}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <button type="button" className="btn-secondary" style={{ flex: 1 }} onClick={handleCancel} disabled={loading}>
-                      Cancel
-                    </button>
-                    <button type="button" className="btn-primary" style={{ flex: 1 }} onClick={executeTransfer} disabled={loading}>
-                      {loading ? 'Processing...' : 'Confirm'}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {status === 'success' && (
-                <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} style={{ textAlign: 'left' }}>
-                  <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-                    <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'var(--success-bg)', color: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-                      <CheckCircle size={32} />
-                    </div>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'var(--text-heading)' }}>✅ Transfer Successful</h3>
-                  </div>
-
-                  <div style={{ background: 'var(--bg-primary)', borderRadius: '16px', padding: '20px', marginBottom: '24px', border: '1px solid var(--border-color)' }}>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Reference</span>
-                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{transactionData?.reference || 'N/A'}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Transaction ID</span>
-                      <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontFamily: 'monospace', fontSize: '0.75rem' }}>{String(transactionData?.transactionId || '').slice(-12)}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Amount</span>
-                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>${Number(transactionData?.amount || confirmData.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>From</span>
-                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{transactionData?.sender?.name || user?.name || 'You'}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>To</span>
-                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{transactionData?.receiver?.name || confirmData.email}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Status</span>
-                      <span style={{ fontWeight: 600, color: 'var(--success)' }}>{transactionData?.status?.toUpperCase() || 'SUCCESS'}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Date & Time</span>
-                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
-                        {transactionData?.createdAt
-                          ? new Date(transactionData.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
-                          : new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', fontSize: '0.875rem' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>Balance After</span>
-                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>${Number(transactionData?.senderBalanceAfter || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                    </div>
-
-                    {/* Receipt Metadata */}
-                    <div style={{ borderTop: '1px dashed var(--border-color)', paddingTop: '12px', marginTop: '8px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.75rem' }}>
-                        <span style={{ color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: '4px' }}><Clock size={12} /> Version</span>
-                        <span style={{ color: 'var(--text-tertiary)' }}>{transactionData?.receiptVersion || '1.0.0'}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.75rem' }}>
-                        <span style={{ color: 'var(--text-tertiary)' }}>Generated By</span>
-                        <span style={{ color: 'var(--text-tertiary)' }}>{transactionData?.generatedBy || 'SecureBank Core Ledger'}</span>
-                      </div>
-                      <div style={{ fontSize: '0.6875rem', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
-                        <Hash size={11} style={{ flexShrink: 0, marginTop: '2px' }} />
-                        <span style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}>{transactionData?.receiptHash || 'N/A'}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
-                    <button type="button" className="btn-secondary" style={{ flex: 1, padding: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }} onClick={handlePrint}>
-                      <Printer size={16} /> Print
-                    </button>
-                    <button type="button" className="btn-secondary" style={{ flex: 1, padding: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }} onClick={handlePrint}>
-                      <Download size={16} /> Download
-                    </button>
-                    <button type="button" className="btn-secondary" style={{ flex: 1, padding: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }} onClick={handleShare}>
-                      <Share2 size={16} /> Share
-                    </button>
-                  </div>
-
-                  <button type="button" className="btn-primary" style={{ width: '100%', padding: '16px' }} onClick={resetForm}>
-                    Back to Dashboard
-                  </button>
-                </motion.div>
-              )}
-
-              {status === 'error' && (
-                <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }}>
-                  <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--danger-bg)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-                    <XCircle size={40} />
-                  </div>
-                  <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '8px' }}>Transfer Failed</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem', marginBottom: '24px' }}>
-                    {errorMsg}
-                  </p>
-                  <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={() => setStatus('idle')}>
-                    Try Again
-                  </button>
-                </motion.div>
-              )}
-            </motion.div>
-          </div>
+        {step === 'done' && (
+          <motion.div key="done" initial={{ height: 0 }} animate={{ height: 'auto' }} transition={{ duration: 1.1, ease: [0.3, 0.6, 0.3, 1] }} style={{ overflow: 'hidden' }} role="status">
+            <Receipt receipt={receipt} printable>
+              <button type="button" className="btn" onClick={reset}>Send another</button>
+            </Receipt>
+          </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Hidden Printable Receipt for window.print() */}
-      {status === 'success' && transactionData && (
-        <div className="printable-receipt" style={{ display: 'none' }}>
-          <div style={{ textAlign: 'center', marginBottom: '24px', paddingBottom: '16px', borderBottom: '2px solid #8b5cf6' }}>
-            <h1 style={{ fontSize: '20px', margin: '0 0 4px', color: '#8b5cf6' }}>SecureBank</h1>
-            <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>Transaction Receipt</p>
-          </div>
-          <div style={{ background: '#ecfdf5', color: '#059669', padding: '8px 16px', borderRadius: '8px', textAlign: 'center', fontWeight: 600, margin: '16px 0' }}>
-            ✓ Transfer Successful
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>Reference</span>
-            <span style={{ fontWeight: 600 }}>{transactionData.reference}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>Transaction ID</span>
-            <span style={{ fontWeight: 600 }}>{transactionData.transactionId}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>Amount</span>
-            <span style={{ fontWeight: 600, fontSize: '18px', color: '#1a1a2e' }}>
-              ${Number(transactionData.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>From</span>
-            <span style={{ fontWeight: 600 }}>{transactionData.sender?.name} ({transactionData.sender?.email})</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>To</span>
-            <span style={{ fontWeight: 600 }}>{transactionData.receiver?.name} ({transactionData.receiver?.email})</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>Status</span>
-            <span style={{ fontWeight: 600, color: '#059669' }}>{transactionData.status}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}>
-            <span style={{ color: '#666' }}>Date</span>
-            <span style={{ fontWeight: 600 }}>{new Date(transactionData.createdAt).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'medium' })}</span>
-          </div>
-          <div style={{ fontSize: '10px', wordBreak: 'break-all', color: '#999', marginTop: '16px', padding: '8px', background: '#f9f9f9', borderRadius: '6px' }}>
-            <strong>Integrity Hash (SHA-256):</strong><br/>{transactionData.receiptHash}
-          </div>
-          <div style={{ textAlign: 'center', marginTop: '24px', fontSize: '11px', color: '#999' }}>
-            SecureBank™ – This is a computer-generated receipt.
-          </div>
-        </div>
-      )}
-
-      {/* Add CSS for printing */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          .printable-receipt, .printable-receipt * {
-            visibility: visible;
-          }
-          .printable-receipt {
-            display: block !important;
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            padding: 32px;
-            background: white;
-            color: black;
-          }
-        }
-      `}</style>
-    </>
+    </section>
   );
-};
-
-export default TransferForm;
+}

@@ -8,7 +8,10 @@ const logger = require('../utils/logger');
 
 class TransactionService {
     static isValidAmount(amount) {
-        return typeof amount === 'number' && amount > 0 && Number.isFinite(amount);
+        return typeof amount === 'number'
+            && Number.isFinite(amount)
+            && amount > 0
+            && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6; // whole cents only
     }
     
     static isValidEmail(email) {
@@ -18,6 +21,17 @@ class TransactionService {
 
     static generateReceiptHash(data) {
         return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+    }
+
+    static receiptHashFor(tx, sender, receiver) {
+        return this.generateReceiptHash({
+            reference: tx.reference,
+            transactionId: tx._id,
+            amount: tx.amount,
+            senderEmail: sender.email,
+            receiverEmail: receiver.email,
+            createdAt: new Date(tx.createdAt).toISOString()
+        });
     }
 
     static async transferMoney(userId, receiverEmail, amount, pin, requestId, ipAddress, userAgent) {
@@ -35,18 +49,24 @@ class TransactionService {
             throw error;
         }
 
-        // Idempotency Check
-        let existingTx = await Transaction.findOne({ requestId }).populate('sender').populate('receiver');
+        if (typeof pin !== 'string') {
+            const error = new Error('Invalid Transfer PIN');
+            error.statusCode = 400;
+            throw error;
+        }
+
+        const receiverAddress = receiverEmail.toLowerCase().trim();
+
+        // Idempotency check. Scoped to the sender: another user's request id must
+        // never return their receipt or balance.
+        const existingTx = await Transaction.findOne({ requestId, sender: userId }).populate('sender').populate('receiver');
         if (existingTx) {
+            if (existingTx.amount !== numericAmount || existingTx.receiver.email !== receiverAddress) {
+                const error = new Error('This request ID was already used for a different transfer');
+                error.statusCode = 409;
+                throw error;
+            }
             if (existingTx.status === 'SUCCESS') {
-                const receiptData = {
-                    reference: existingTx.reference,
-                    transactionId: existingTx._id,
-                    amount: existingTx.amount,
-                    senderEmail: existingTx.sender.email,
-                    receiverEmail: existingTx.receiver.email,
-                    createdAt: existingTx.createdAt.toISOString()
-                };
                 return {
                     receipt: {
                         reference: existingTx.reference,
@@ -57,7 +77,7 @@ class TransactionService {
                         receiver: { name: existingTx.receiver.name, email: existingTx.receiver.email },
                         senderBalanceAfter: existingTx.sender.accountBalance,
                         createdAt: existingTx.createdAt,
-                        receiptHash: this.generateReceiptHash(receiptData),
+                        receiptHash: this.receiptHashFor(existingTx, existingTx.sender, existingTx.receiver),
                         receiptVersion: '1.0.0',
                         generatedBy: 'SecureBank Core Ledger'
                     }
@@ -70,7 +90,7 @@ class TransactionService {
 
         const [sender, receiver] = await Promise.all([
             User.findById(userId),
-            User.findOne({ email: receiverEmail })
+            User.findOne({ email: receiverAddress })
         ]);
 
         if (!sender || !receiver) {
@@ -117,14 +137,10 @@ class TransactionService {
                 receiver: receiver._id,
                 amount: numericAmount,
                 reference,
-                status: 'SUCCESS', // Correct uppercase status format
+                status: 'PROCESSING',
                 moneyDebited: false,
                 requestId
             }]);
-            
-            // Re-adjust status back to PROCESSING to match logic
-            transaction.status = 'PROCESSING';
-            await transaction.save();
         } catch (err) {
             if (err.code === 11000) {
                 const error = new Error('Duplicate request detected');
@@ -135,8 +151,8 @@ class TransactionService {
         }
 
         const session = await mongoose.startSession();
+        let finalSenderBalance;
         try {
-            let finalSenderBalance;
             await session.withTransaction(async () => {
                 const updatedSender = await User.findOneAndUpdate(
                     { _id: sender._id, accountBalance: { $gte: numericAmount } },
@@ -157,58 +173,53 @@ class TransactionService {
                 
                 if (!updatedReceiver) throw new Error('Receiver update failed');
 
-                transaction.moneyDebited = true;
-                transaction.status = 'SUCCESS';
-                await transaction.save({ session });
+                await Transaction.updateOne(
+                    { _id: transactionId },
+                    { $set: { moneyDebited: true, status: 'SUCCESS' } },
+                    { session }
+                );
             }, { maxCommitTimeMS: 10000 });
-
-            const receiptData = {
-                reference: transaction.reference,
-                transactionId: transaction._id,
-                amount: transaction.amount,
-                senderEmail: sender.email,
-                receiverEmail: receiver.email,
-                createdAt: transaction.createdAt.toISOString()
-            };
-
-            await AuditLog.create({
-                user: sender._id,
-                action: 'TRANSFER_SUCCESS',
-                ipAddress,
-                device: userAgent,
-                details: { transactionId, amount: numericAmount, receiver: receiverEmail, reference }
-            });
-
-            session.endSession();
-
-            return {
-                receipt: {
-                    reference: transaction.reference,
-                    transactionId: transaction._id,
-                    amount: transaction.amount,
-                    status: transaction.status,
-                    sender: { name: sender.name, email: sender.email },
-                    receiver: { name: receiver.name, email: receiver.email },
-                    senderBalanceAfter: finalSenderBalance,
-                    createdAt: transaction.createdAt,
-                    receiptHash: this.generateReceiptHash(receiptData),
-                    receiptVersion: '1.0.0',
-                    generatedBy: 'SecureBank Core Ledger'
-                }
-            };
         } catch (err) {
-            if (session.inTransaction()) {
-                await session.abortTransaction();
-            }
-            session.endSession();
-            
-            transaction.status = 'FAILED';
-            await transaction.save().catch(() => {});
+            // Only if it never committed: a lost reply must not turn a finished transfer into a failed one
+            await Transaction.updateOne(
+                { _id: transactionId, status: 'PROCESSING' },
+                { $set: { status: 'FAILED' } }
+            ).catch((e) => logger.error('Could not mark transfer as failed', { reference, error: e.message }));
 
             const error = new Error(err.message || 'Transfer failed');
             error.statusCode = 400;
             throw error;
+        } finally {
+            await session.endSession();
         }
+
+        // The money has moved. From here nothing may report the transfer as failed.
+        transaction.moneyDebited = true;
+        transaction.status = 'SUCCESS';
+
+        await AuditLog.create({
+            user: sender._id,
+            action: 'TRANSFER_SUCCESS',
+            ipAddress,
+            device: userAgent,
+            details: { transactionId, amount: numericAmount, receiver: receiver.email, reference }
+        }).catch((e) => logger.error('Transfer completed but audit entry was not written', { reference, error: e.message }));
+
+        return {
+            receipt: {
+                reference: transaction.reference,
+                transactionId: transaction._id,
+                amount: transaction.amount,
+                status: transaction.status,
+                sender: { name: sender.name, email: sender.email },
+                receiver: { name: receiver.name, email: receiver.email },
+                senderBalanceAfter: finalSenderBalance,
+                createdAt: transaction.createdAt,
+                receiptHash: this.receiptHashFor(transaction, sender, receiver),
+                receiptVersion: '1.0.0',
+                generatedBy: 'SecureBank Core Ledger'
+            }
+        };
     }
 
     static async getMyTransactions(userId) {
@@ -222,7 +233,14 @@ class TransactionService {
             .populate('receiver', 'name email')
             .sort({ createdAt: -1 });
 
-        return transactions;
+        // Give the browser the same fingerprint the receipt showed at transfer time
+        return transactions.map((tx) => {
+            const plain = typeof tx.toObject === 'function' ? tx.toObject() : { ...tx };
+            if (plain.status === 'SUCCESS' && plain.sender && plain.receiver) {
+                plain.receiptHash = this.receiptHashFor(plain, plain.sender, plain.receiver);
+            }
+            return plain;
+        });
     }
 }
 

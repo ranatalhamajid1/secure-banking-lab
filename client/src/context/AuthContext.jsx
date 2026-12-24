@@ -36,16 +36,15 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (email, password) => {
     const response = await api.post('/auth/login', { email, password });
 
-    // If 2FA is required, return immediately – caller handles it
-    if (response.data.requires2FA) {
-      return response.data;
-    }
+    // The API wraps its payload in `data`. The caller asks for the code.
+    const result = response.data.data;
+    if (result?.requires2FA) return result;
 
     // Fetch the full user profile (balance, role, hasTransferPin, etc.)
     await fetchUser();
     logoutCalledRef.current = false;
     bankingEvents.emit('auth:login');
-    return response.data;
+    return result;
   }, [fetchUser]);
 
   const logout = useCallback(async () => {
@@ -64,6 +63,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await api.get('/auth/me');
       setUser(response.data.user);
+      logoutCalledRef.current = false;
     } catch (error) {
       // Retry once
       try {

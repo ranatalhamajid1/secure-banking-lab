@@ -4,6 +4,7 @@ const router = express.Router();
 
 
 const { protect } = require('../middleware/authMiddleware');
+const { transferLimiter } = require('../middleware/rateLimiter');
 
 const {
     transferMoney,
@@ -12,7 +13,7 @@ const {
 
 // transfer
 
-router.post('/transfer', protect, transferMoney);
+router.post('/transfer', protect, transferLimiter, transferMoney);
 
 router.get(
     '/history',

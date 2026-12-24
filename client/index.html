@@ -1,19 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="SecureBank - Premium secure banking dashboard with JWT authentication, real-time transfers, and admin security." />
-    <title>SecureBank — Secure Banking Reimagined</title>
-    <script>
-      (function() {
-        try {
-          var theme = localStorage.getItem('sb-theme') || 'dark';
-          document.documentElement.setAttribute('data-theme', theme);
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="description" content="SecureBank is a demo bank you can attack. Send real requests at its login, admin and transfer routes and read what the server answers." />
+    <meta name="theme-color" content="#dbe8dd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f2a33" media="(prefers-color-scheme: dark)" />
+    <title>SecureBank, a demo bank you can attack</title>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

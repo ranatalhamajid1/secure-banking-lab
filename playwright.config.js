@@ -2,70 +2,35 @@
 const { defineConfig, devices } = require('@playwright/test');
 
 /**
- * SecureBank – Playwright E2E Configuration
- * 
- * Runs tests across 4 viewports: Desktop, Laptop, Tablet, Mobile
- * Integrates with both frontend (Vite) and backend (Express) dev servers
+ * Starts the site itself: the real API on an in-memory database, and Vite.
+ * Nothing to install first except the npm packages and a browser.
  */
 module.exports = defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : 1,
-  reporter: [
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
-    ['list'],
-  ],
-  
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: [['html', { outputFolder: 'playwright-report', open: 'never' }], ['list']],
   timeout: 30000,
-  expect: {
-    timeout: 10000,
-    toHaveScreenshot: {
-      maxDiffPixelRatio: 0.05,
-    },
-  },
+  expect: { timeout: 10000 },
 
   use: {
     baseURL: 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
     actionTimeout: 10000,
   },
 
+  webServer: [
+    { command: 'npm run dev:memory --prefix server', url: 'http://127.0.0.1:5000/health', reuseExistingServer: !process.env.CI },
+    { command: 'npm run dev --prefix client', url: 'http://localhost:5173', reuseExistingServer: !process.env.CI },
+  ],
+
   projects: [
-    // ── Desktop (1440x900) ──
-    {
-      name: 'Desktop-Chrome',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1440, height: 900 },
-      },
-    },
-    // ── Laptop (1366x768) ──
-    {
-      name: 'Laptop-Chrome',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1366, height: 768 },
-      },
-    },
-    // ── Tablet (768x1024) ──
-    {
-      name: 'Tablet-iPad',
-      use: {
-        ...devices['iPad (gen 7)'],
-        viewport: { width: 768, height: 1024 },
-      },
-    },
-    // ── Mobile (390x844) ──
-    {
-      name: 'Mobile-iPhone',
-      use: {
-        ...devices['iPhone 14'],
-        viewport: { width: 390, height: 844 },
-      },
-    },
+    { name: 'Desktop', testIgnore: /rate-limit/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'Phone', testIgnore: /rate-limit|security/, use: { ...devices['Pixel 7'] } },
+    // Last on purpose: it uses up the login attempts for this address
+    { name: 'Rate-limit', testMatch: /rate-limit/, use: { ...devices['Desktop Chrome'] } },
   ],
 });

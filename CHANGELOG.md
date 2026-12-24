@@ -10,9 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Fixed 2FA bypass: the temporary token issued after the password step was accepted as a full login
 - Refresh tokens can no longer be used as access tokens
+- The admin user list no longer sends refresh tokens, PIN hashes or pending 2FA secrets
+- Changing an existing transfer PIN needs the account password
+- A `requestId` used by another customer no longer returns their transfer
+- Transfers have their own limit of 20 per 15 minutes
+- Card numbers and CVVs come from `crypto.randomInt`
 
 ### Added
 - Token type tests that run without MongoDB (`npm test` in `server`)
+- Transfer, PIN, card and admin tests, plus the money rules against a real replica set in CI
+- `npm run dev:memory`: the whole API without installing MongoDB
+- 2FA setup asks for a code before it is turned on; before this it could not be turned on at all
+
+### Changed
+- New design, with a landing page that sends real attack requests to the site's own server
+- Receipts in the history show their real SHA-256 hash instead of a fixed one
+
+### Removed
+- Made-up figures: security score, spending charts, fraud alerts, KYC queue and uptime
+- Three.js, GSAP, Recharts and the old `framer-motion` package
 
 ## [1.4.0] - 2026-07-12
 
