@@ -1,45 +1,31 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.jsx'
-import { AuthProvider } from './context/AuthContext'
-import { ThemeProvider } from './context/ThemeContext'
-import { Toaster } from 'react-hot-toast'
-import InactivityTimer from './components/InactivityTimer'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Toaster } from 'react-hot-toast';
+import { MotionConfig } from 'motion/react';
+import './index.css';
+import App from './App.jsx';
+import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import InactivityTimer from './components/InactivityTimer';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>
-      <AuthProvider>
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 3000,
-            style: {
-              background: 'var(--bg-secondary)',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '12px',
-              fontSize: '0.875rem',
-              boxShadow: 'var(--shadow-md)',
-            },
-            success: {
-              iconTheme: {
-                primary: 'var(--success)',
-                secondary: '#fff',
-              },
-            },
-            error: {
-              iconTheme: {
-                primary: 'var(--danger)',
-                secondary: '#fff',
-              },
-            },
-          }}
-        />
-        <InactivityTimer />
-        <App />
-      </AuthProvider>
+      <MotionConfig reducedMotion="user">
+        <AuthProvider>
+          <Toaster
+            position="top-center"
+            toastOptions={{
+              duration: 3500,
+              style: { background: 'var(--ink)', color: 'var(--on-ink)', borderRadius: '6px', fontWeight: 550, maxWidth: '460px' },
+              success: { iconTheme: { primary: 'var(--green)', secondary: 'var(--sheet)' } },
+              error: { iconTheme: { primary: 'var(--plum)', secondary: 'var(--sheet)' } },
+            }}
+          />
+          <InactivityTimer />
+          <App />
+        </AuthProvider>
+      </MotionConfig>
     </ThemeProvider>
   </StrictMode>,
-)
+);

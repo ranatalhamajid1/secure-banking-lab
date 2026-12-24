@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { motion, AnimatePresence } from 'framer-motion';
+import Dialog from './Dialog';
 
 const InactivityTimer = () => {
     const { user, logout } = useAuth();
@@ -52,6 +52,7 @@ const InactivityTimer = () => {
                 setCountdown((prev) => {
                     if (prev <= 1) {
                         clearInterval(countdownRef.current);
+                        setShowWarning(false);
                         logout();
                         return 0;
                     }
@@ -73,32 +74,13 @@ const InactivityTimer = () => {
     if (!showWarning) return null;
 
     return (
-        <AnimatePresence>
-            <div style={{
-                position: 'fixed', inset: 0, zIndex: 9999,
-                background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(10px)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center'
-            }}>
-                <motion.div 
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    style={{
-                        background: 'var(--bg-card)', border: '1px solid var(--border-color)',
-                        padding: '30px', borderRadius: '16px', maxWidth: '400px', width: '90%',
-                        textAlign: 'center'
-                    }}
-                >
-                    <h3 style={{ fontSize: '1.25rem', marginBottom: '10px' }}>Inactivity Warning</h3>
-                    <p style={{ color: 'var(--text-secondary)', marginBottom: '20px' }}>
-                        You have been inactive. For your security, your session will expire in <strong>{countdown}</strong> seconds.
-                    </p>
-                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                        <button className="btn-secondary" onClick={() => logout()}>Logout Now</button>
-                        <button className="btn-primary" onClick={handleStayLoggedIn}>Stay Logged In</button>
-                    </div>
-                </motion.div>
+        <Dialog title="Are you still there?" onClose={handleStayLoggedIn}>
+            <p>Nothing has happened for a while. You will be logged out in <strong>{countdown}</strong> seconds.</p>
+            <div className="row">
+                <button type="button" className="btn" onClick={handleStayLoggedIn}>Stay logged in</button>
+                <button type="button" className="btn plain" onClick={() => { setShowWarning(false); logout(); }}>Log out</button>
             </div>
-        </AnimatePresence>
+        </Dialog>
     );
 };
 

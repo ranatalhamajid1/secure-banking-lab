@@ -10,11 +10,6 @@ const api = axios.create({
 let isRefreshing = false;
 let failedQueue = [];
 let sessionToastShown = false;
-const pendingRequests = new Map();
-
-const getRequestKey = (config) => {
-  return `${config.method}:${config.url}?${new URLSearchParams(config.params).toString()}`;
-};
 
 const processQueue = (error, token = null) => {
   failedQueue.forEach(prom => {
@@ -30,32 +25,13 @@ const processQueue = (error, token = null) => {
 // Suppress session expired toast for guest-status checks
 const SILENT_URLS = ['/auth/me', '/auth/refresh'];
 
-api.interceptors.request.use((config) => {
-  if (config.method === 'get') {
-    const key = getRequestKey(config);
-    if (pendingRequests.has(key)) {
-      const source = axios.CancelToken.source();
-      config.cancelToken = source.token;
-      source.cancel('Duplicate request canceled');
-    } else {
-      pendingRequests.set(key, true);
-    }
-  }
-  return config;
-}, (error) => Promise.reject(error));
+// A 401 here means wrong details, not an expired session. Refreshing would
+// replace "Invalid credentials" with "Invalid refresh token".
+const SIGN_IN_URLS = ['/auth/login', '/auth/register', '/auth/2fa/verify'];
 
 api.interceptors.response.use(
-  (response) => {
-    if (response.config.method === 'get') {
-      pendingRequests.delete(getRequestKey(response.config));
-    }
-    return response;
-  },
+  (response) => response,
   async (error) => {
-    if (error.config && error.config.method === 'get') {
-      pendingRequests.delete(getRequestKey(error.config));
-    }
-
     if (axios.isCancel(error)) {
       return Promise.reject(error);
     }
@@ -73,7 +49,7 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest._retry && !SIGN_IN_URLS.includes(requestUrl)) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });

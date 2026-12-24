@@ -1,44 +1,24 @@
-import React from 'react';
+import { Component } from 'react';
 
-class ErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { hasError: false, error: null };
+export default class ErrorBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
 
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error, errorInfo) {
-    console.error("Uncaught rendering error:", error, errorInfo);
+  componentDidCatch(error, info) {
+    console.error('Page crashed:', error, info);
   }
 
   render() {
-    if (this.state.hasError) {
-      return (
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-primary)' }}>
-          <h2>Something went wrong.</h2>
-          <p style={{ color: 'var(--danger)', margin: '1rem 0' }}>{this.state.error?.message}</p>
-          <button 
-            onClick={() => window.location.reload()}
-            style={{
-              padding: '0.75rem 1.5rem',
-              background: 'var(--accent)',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer'
-            }}
-          >
-            Reload Page
-          </button>
-        </div>
-      );
-    }
-
-    return this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="wrap section stack" style={{ justifyItems: 'start' }}>
+        <h1>This page stopped working</h1>
+        <p>Your money and settings are safe on the server. Reload to carry on.</p>
+        <button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button>
+      </main>
+    );
   }
 }
-
-export default ErrorBoundary;
