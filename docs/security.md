@@ -71,6 +71,6 @@ This guarantees:
 
 - Balances are stored as floating point numbers, not whole cents.
 - Rate limits live in the server's memory, so they reset when it restarts.
-- `trust proxy` assumes one proxy in production. Set `TRUST_PROXY_HOPS` if the host has more.
+- On Render the visitor's address comes from Cloudflare's `CF-Connecting-IP`. On any other host `trust proxy` assumes one proxy; set `TRUST_PROXY_HOPS` if there are more.
 - The receipt hash shows that a receipt was changed. It is not a signature, so it does not prove who issued it.
 - Removing a device from the list does not end its session.

@@ -18,6 +18,8 @@ const app = express();
 if (process.env.NODE_ENV === 'production') {
     app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
 }
+// Render sets RENDER itself
+if (process.env.RENDER) app.use(require('./middleware/visitorAddress'));
 
 app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
 app.use(express.json());
