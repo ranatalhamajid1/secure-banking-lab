@@ -6,6 +6,7 @@
 |------------------------|----------|---------------------------------------------------------------|--------|
 | NoSQL Injection        | Critical | `express-mongo-sanitize` on all req properties                | ✅ Fixed |
 | 2FA Bypass             | Critical | Replaced raw `userId` with signed `tempToken` JWT (5min TTL)  | ✅ Fixed |
+| 2FA Bypass (token reuse)| Critical | `protect` accepts only JWTs with `type: 'access'`            | ✅ Fixed |
 | 2FA Brute Force        | High     | `loginLimiter` (50 req/15min) applied to `/2fa/verify`        | ✅ Fixed |
 | Double-Spend (Race)    | Critical | MongoDB `findOneAndUpdate` with `$gte` inside ACID session    | ✅ Fixed |
 | Replay Attack          | High     | `requestId` stored in DB with unique sparse index             | ✅ Fixed |
@@ -19,8 +20,8 @@
 ## Authentication Architecture
 
 ### Token Strategy
-- **Access Token**: JWT, 15-minute expiry, stored in `httpOnly` cookie
-- **Refresh Token**: JWT, 7-day expiry, stored in `httpOnly` cookie, validated against DB
+- **Access Token**: JWT, 15-minute expiry, `type: 'access'`, the only token `protect` accepts, stored in `httpOnly` cookie
+- **Refresh Token**: JWT, 7-day expiry, `type: 'refresh'`, stored in `httpOnly` cookie, validated against DB
 - **Temp Token (2FA)**: JWT, 5-minute expiry, `isTemp: true` flag, returned in response body
 
 ### Cookie Configuration
